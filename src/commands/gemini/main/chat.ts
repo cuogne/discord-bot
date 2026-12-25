@@ -9,13 +9,14 @@ import {
 import { handleUserCooldown } from '../../../utils/cooldown.ts';
 import { GeminiApiKeyError, isGeminiConfigured } from '../../../core/gemini/config.ts';
 import { getGeminiClient } from '../../../core/gemini/client.ts';
-import { generateContentStreamWithFallback } from './client.ts';
-import { getWebContext } from '../search/tavily.ts';
+import { generateAnswer, prepareWebContext, resolveGeminiModelId } from './client.ts';
 import { GEMINI_COOLDOWN_MS } from '../utils/config.ts';
 import { downloadGeminiAttachment } from '../utils/attachment.ts';
 import { buildAttachmentPreview } from '../utils/embed.ts';
-import { StreamReplier } from '../utils/streamReply.ts';
+import { sendReply } from '../utils/reply.ts';
 import { getGeminiErrorMessage } from '../utils/error.ts';
+import { buildDiscordReply } from '../output/discord.ts';
+import type { GeminiAttachment } from '../types/types.ts';
 
 export async function handleGemini(interaction: ChatInputCommandInteraction): Promise<void> {
   if (!isGeminiConfigured()) {
@@ -36,18 +37,23 @@ export async function handleGemini(interaction: ChatInputCommandInteraction): Pr
   const prompt = interaction.options.getString('prompt', true);
   const selectedModel = interaction.options.getString('model') ?? undefined;
   const selectedAttachment = interaction.options.getAttachment('attachment');
+  const forceWebSearch = interaction.options.getBoolean('search') ?? false;
 
   const ai = getGeminiClient();
   let startedAt: number | undefined;
   let modelUsed: string | undefined;
 
   try {
+    const modelId = resolveGeminiModelId(selectedModel);
     await interaction.deferReply();
 
     startedAt = Date.now(); // start to measure response time
-    const [attachment, tavily] = await Promise.all([
-      selectedAttachment ? downloadGeminiAttachment(selectedAttachment) : undefined,
-      getWebContext(prompt),
+    const attachmentPromise: Promise<GeminiAttachment | undefined> = selectedAttachment
+      ? downloadGeminiAttachment(selectedAttachment)
+      : Promise.resolve(undefined);
+    const [search, attachment] = await Promise.all([
+      prepareWebContext(prompt, forceWebSearch),
+      attachmentPromise,
     ]);
 
     if (attachment) {
@@ -57,56 +63,18 @@ export async function handleGemini(interaction: ChatInputCommandInteraction): Pr
       });
     }
 
-    // generate content stream with fallback model
-    const { responseStream, model } = await generateContentStreamWithFallback(
-      ai,
-      prompt,
-      attachment,
-      selectedModel,
-      tavily,
-    );
-    modelUsed = model;
+    // make exactly one Gemini request; attachment and web search ran in parallel above
+    const result = await generateAnswer(ai, prompt, attachment, modelId, search);
+    modelUsed = result.model;
 
-    const replier = new StreamReplier(interaction);
-    let tokensInput = 0;
-    let tokensOutput = 0;
+    const reply = buildDiscordReply(result);
+    await sendReply(interaction, reply.parts);
 
-    for await (const chunk of responseStream) {
-      if (chunk.text) {
-        await replier.append(chunk.text);
-      }
-
-      if (chunk.usageMetadata) {
-        tokensInput = chunk.usageMetadata.promptTokenCount ?? tokensInput;
-        tokensOutput = chunk.usageMetadata.candidatesTokenCount ?? tokensOutput;
-      }
-    }
-
-    if (!replier.fullText.trim()) {
-      setCommandUsageError(interaction, new Error('Gemini returned an empty response'));
-      await interaction.editReply({
-        content: 'Không nhận được phản hồi từ Gemini. Vui lòng thử lại.',
-      });
-      return;
-    }
-
-    // if ((tavily?.sources.length ?? 0) > 0) {
-    //   const links = (tavily?.sources ?? [])
-    //     .slice(0, 5)
-    //     .map((source) => `[${source.title}](${source.url})`)
-    //     .join(' • ');
-    //   await replier.append(`\n\n🔗 Nguồn tham khảo: ${links}`);
-    // }
-
-    await replier.finish();
-
-    // end to measure response time
-    const responseTimeMs = Date.now() - startedAt;
     setGeminiUsageLog(interaction, {
-      model,
-      responseTimeMs,
-      tokensInput,
-      tokensOutput,
+      model: result.model,
+      responseTimeMs: Date.now() - startedAt,
+      tokensInput: result.tokensInput,
+      tokensOutput: result.tokensOutput,
     });
   } catch (error) {
     setCommandUsageError(interaction, error);

@@ -23,13 +23,18 @@ const command: SlashCommand = {
     .addAttachmentOption((option) =>
       option
         .setName('attachment')
-        .setDescription('Ảnh, PDF, hoặc file text/code (.txt, .md, .json, .py, ...) (tối đa 1 file 20MB).'),
+        .setDescription('Ảnh, PDF, hoặc file text/code (.txt, .md, .json, .py, ...) (tối đa 1 file 10MB).'),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName('search')
+        .setDescription('Bật tắt chế độ web search')
+        .setRequired(false),
     ),
 
   async execute(interaction) {
     await handleGemini(interaction);
   },
-
   async autocomplete(interaction) {
     const focused = String(interaction.options.getFocused()).toLowerCase();
     const choices = getGeminiModels()

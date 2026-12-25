@@ -108,8 +108,8 @@ export const HELP_PAGES: HelpPage[] = [
     color: 0x9b59b6,
     commands: [
       {
-        name: '/gemini <prompt> [attachment]',
-        description: 'Trò chuyện với Gemini, có thể đính kèm tệp.',
+        name: '/gemini <prompt> [attachment] [search]',
+        description: 'Trò chuyện với Gemini, có thể đính kèm tệp và bật tìm kiếm web.',
       },
     ],
   },

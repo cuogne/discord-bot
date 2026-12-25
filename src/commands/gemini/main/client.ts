@@ -1,48 +1,97 @@
 import type { GoogleGenAI, Part } from '@google/genai';
-import { generateWithModelFallback } from '../../../core/gemini/fallback.ts';
-import { GEMINI_SYSTEM_PROMPT } from '../utils/config.ts';
+import { GeminiConfigError, getGeminiTimeoutMs } from '../../../core/gemini/config.ts';
+import { getPreferredModels } from '../../../core/gemini/fallback.ts';
+import { withTimeout } from '../../../core/gemini/timeout.ts';
+import { formatVietnamDateTime } from '../../../utils/date.ts';
+import { generateGeminiContent } from '../model/gemini.ts';
+import { parseGeminiAnswer } from '../output/parse.ts';
+import type { NormalizedGeminiAnswer } from '../output/schema.ts';
+import { ANSWER_RESPONSE_JSON_SCHEMA } from '../output/schema.ts';
+import { buildSystemInstruction } from '../prompt/index.ts';
+import { buildUserContents } from '../prompt/user.ts';
+import type { WebContext } from '../search/webContext.ts';
+import { buildWebContext, isWebSearchEnabled, shouldUseWebSearch } from '../search/webContext.ts';
 import type { GeminiAttachment } from '../types/types.ts';
-import type { StreamResult } from '../types/types.ts';
-import type { TavilyWebContext } from '../types/types.ts';
 
-export async function generateContentStreamWithFallback(
+export interface GeminiAnswerResult extends NormalizedGeminiAnswer {
+  model: string;
+  tokensInput: number;
+  tokensOutput: number;
+}
+
+export interface PreparedSearch {
+  searchEnabled: boolean;
+  webContext: WebContext | null;
+}
+
+export function resolveGeminiModelId(selectedModel?: string): string {
+  const modelId = getPreferredModels(selectedModel)[0];
+  if (!modelId) {
+    throw new GeminiConfigError();
+  }
+  return modelId;
+}
+
+export function prepareWebContext(
+  prompt: string,
+  forceWebSearch: boolean,
+): Promise<PreparedSearch> {
+  const searchEnabled = isWebSearchEnabled() && (forceWebSearch || shouldUseWebSearch(prompt));
+  if (!searchEnabled) {
+    return Promise.resolve({
+      searchEnabled: false,
+      webContext: null,
+    });
+  }
+
+  const searchStartedAt = formatVietnamDateTime(new Date());
+  return buildWebContext(prompt, searchStartedAt).then((webContext) => {
+    return {
+      searchEnabled: true,
+      webContext,
+    };
+  });
+}
+
+export async function generateAnswer(
   ai: GoogleGenAI,
-  contents: string,
-  attachment?: GeminiAttachment,
-  selectedModel?: string,
-  tavily?: TavilyWebContext,
-): Promise<StreamResult> {
-  const systemInstruction = tavily
-    ? `${GEMINI_SYSTEM_PROMPT}\n\n${tavily.contextBlock}`
-    : GEMINI_SYSTEM_PROMPT;
+  prompt: string,
+  attachment: GeminiAttachment | undefined,
+  modelId: string,
+  search: PreparedSearch,
+): Promise<GeminiAnswerResult> {
+  const currentDateTime = formatVietnamDateTime(new Date());
+  const systemInstruction = buildSystemInstruction({
+    hasAttachment: Boolean(attachment),
+    searchEnabled: search.searchEnabled,
+    hasWebContext: Boolean(search.webContext),
+    currentDateTime,
+  });
+  const userParts: Part[] = buildUserContents(prompt, attachment, search.webContext?.contextBlock);
+  const controller = new AbortController();
 
-  // If there's an attachment, we need to send it as inline data along with the text.
-  // For text files, include the file name so the model knows the context.
-  const attachmentLabel =
-    attachment && attachment.kind === 'text' ? `\n\n[Attached file: ${attachment.name}]` : '';
-  const requestContents: string | Part[] = attachment
-    ? [
-        { text: `${contents}${attachmentLabel}` },
+  const response = await withTimeout(
+    generateGeminiContent(ai, modelId, {
+      systemInstruction,
+      contents: [
         {
-          inlineData: {
-            mimeType: attachment.mimeType,
-            data: attachment.data,
-          },
+          role: 'user',
+          parts: userParts,
         },
-      ]
-    : contents;
-
-  const { result: responseStream, model } = await generateWithModelFallback(
-    (modelId) =>
-      ai.models.generateContentStream({
-        model: modelId,
-        contents: requestContents,
-        config: {
-          systemInstruction,
-        },
-      }),
-    selectedModel,
+      ],
+      responseSchema: ANSWER_RESPONSE_JSON_SCHEMA,
+      abortSignal: controller.signal,
+    }),
+    getGeminiTimeoutMs(modelId),
+    controller,
   );
 
-  return { responseStream, model };
+  const answer = parseGeminiAnswer(response.text.trim(), search.webContext?.sources ?? []);
+
+  return {
+    ...answer,
+    model: modelId,
+    tokensInput: response.tokensInput,
+    tokensOutput: response.tokensOutput,
+  };
 }

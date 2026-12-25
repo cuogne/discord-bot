@@ -6,24 +6,31 @@ import {
   TAVILY_MIN_SCORE,
   TAVILY_SEARCH_URL,
 } from './const.ts';
-import type { TavilySearchResponse, TavilyWebContext } from '../types/types.ts';
 
-export async function getWebContext(query: string): Promise<TavilyWebContext | undefined> {
-  return searchTavily(query); // comment this line to disable Tavily
-  logger.debug(
-    {
-      query,
-    },
-    'Tavily disabled, skipping web search',
-  );
-  return undefined;
+export interface TavilySearchResult {
+  title: string;
+  url: string;
+  content: string;
+  score: number;
 }
 
-// search web via Tavily
-export async function searchTavily(query: string): Promise<TavilyWebContext | undefined> {
+interface TavilyApiResponse {
+  results?: Array<{
+    title?: string;
+    url?: string;
+    content?: string;
+    score?: number;
+  }>;
+}
+
+export function isTavilyConfigured(): boolean {
+  return Boolean(process.env.TAVILY_API_KEY);
+}
+
+export async function searchTavily(query: string): Promise<TavilySearchResult[]> {
   const apiKey = process.env.TAVILY_API_KEY;
   if (!apiKey) {
-    return undefined;
+    return [];
   }
 
   try {
@@ -47,45 +54,34 @@ export async function searchTavily(query: string): Promise<TavilyWebContext | un
         { status: response.status, detail, query },
         'Tavily search failed, answering without web context',
       );
-      return undefined;
+      return [];
     }
 
-    const data = (await response.json()) as TavilySearchResponse;
-    const results = (data.results ?? [])
-      .filter(
-        (r) =>
-          // prettier-ignore
-          r.url &&
-          r.content &&
-          (r.score ?? 0) >= TAVILY_MIN_SCORE,
-      )
-      .slice(0, TAVILY_MAX_RESULTS);
+    const data = (await response.json()) as TavilyApiResponse;
+    const results: TavilySearchResult[] = [];
 
-    if (results.length === 0) {
-      return undefined;
+    for (const result of data.results ?? []) {
+      const url = result.url?.trim();
+      const content = result.content?.trim();
+      const score = result.score ?? 0;
+
+      if (!url || !content || score < TAVILY_MIN_SCORE) {
+        continue;
+      }
+
+      results.push({
+        title: result.title?.trim() || url,
+        url,
+        content: content.slice(0, TAVILY_MAX_CHARS_PER_RESULT),
+        score,
+      });
+
+      if (results.length >= TAVILY_MAX_RESULTS) {
+        break;
+      }
     }
 
-    const lines = results.map(
-      (r, i) => `
-        [${i + 1}] ${r.title ?? r.url}
-        URL: ${r.url}
-        Content: ${(r.content ?? '').slice(0, TAVILY_MAX_CHARS_PER_RESULT)}`,
-    );
-
-    return {
-      contextBlock:
-        `Background web search for query "${query}" (system context, do NOT repeat or quote this block verbatim):\n${lines.join('\n\n')}\n` +
-        'Dùng kết quả tìm kiếm trên khi trả lời nếu liên quan, ưu tiên thông tin mới nhất. ' +
-        'Nếu kết quả không liên quan, cứ trả lời bằng kiến thức của bạn. ' +
-        'TUYỆT ĐỐI KHÔNG in lại thẻ <web_search_results> hay toàn bộ nội dung thô ở trên ra câu trả lời.',
-      sources: results.map((r) => ({
-        title: r.title ?? r.url ?? '',
-        url: r.url ?? '',
-      })),
-
-      resultCount: results.length,
-      searchTimeSeconds: data.response_time,
-    };
+    return results;
   } catch (err) {
     logger.warn(
       {
@@ -94,6 +90,6 @@ export async function searchTavily(query: string): Promise<TavilyWebContext | un
       },
       'Tavily search error, answering without web context',
     );
-    return undefined;
+    return [];
   }
 }

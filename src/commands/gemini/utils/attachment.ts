@@ -137,7 +137,7 @@ export async function downloadGeminiAttachment(attachment: Attachment): Promise<
   }
 
   if (attachment.size > MAX_ATTACHMENT_SIZE_BYTES) {
-    throw new GeminiAttachmentError('Ảnh hoặc file quá lớn. Vui lòng gửi file nhỏ hơn 10MB.');
+    throw new GeminiAttachmentError('Ảnh hoặc file quá lớn. Vui lòng gửi file tối đa 10MB.');
   }
 
   const response = await fetchWithTimeout(attachment.url);
@@ -147,7 +147,7 @@ export async function downloadGeminiAttachment(attachment: Attachment): Promise<
 
   const data = await response.arrayBuffer();
   if (data.byteLength > MAX_ATTACHMENT_SIZE_BYTES) {
-    throw new GeminiAttachmentError('Ảnh hoặc file quá lớn. Vui lòng gửi file nhỏ hơn 10MB.');
+    throw new GeminiAttachmentError('Ảnh hoặc file quá lớn. Vui lòng gửi file tối đa 10MB.');
   }
 
   return {
@@ -156,6 +156,5 @@ export async function downloadGeminiAttachment(attachment: Attachment): Promise<
     url: attachment.url,
     mimeType,
     data: Buffer.from(data).toString('base64'),
-    size: data.byteLength,
   };
 }
