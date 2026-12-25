@@ -17,6 +17,7 @@ export interface SystemInstructionOptions {
   currentDateTime: string;
 }
 
+// buildSystemInstruction assembles the full system instruction for one Gemini request.
 export function buildSystemInstruction({
   hasAttachment,
   searchEnabled,

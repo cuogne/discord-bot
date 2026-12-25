@@ -1,14 +1,6 @@
-import type { GeminiSource } from '../types/types.ts';
+import type { GeminiAnswerStatus } from '../types/types.ts';
 
-export const ANSWER_STATUSES = ['ok', 'clarify', 'refuse'] as const;
-
-export type GeminiAnswerStatus = (typeof ANSWER_STATUSES)[number];
-
-export interface NormalizedGeminiAnswer {
-  status: GeminiAnswerStatus;
-  answer: string;
-  sources: GeminiSource[];
-}
+export const ANSWER_STATUSES: readonly GeminiAnswerStatus[] = ['ok', 'clarify', 'refuse'];
 
 export const MAX_SOURCES = 5;
 export const MAX_ANSWER_CHARS = 9000;

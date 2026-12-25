@@ -1,6 +1,5 @@
-import type { GeminiSource } from '../types/types.ts';
+import type { GeminiAnswerStatus, GeminiSource, NormalizedGeminiAnswer } from '../types/types.ts';
 import { ANSWER_STATUSES, MAX_ANSWER_CHARS, MAX_SOURCES } from './schema.ts';
-import type { GeminiAnswerStatus, NormalizedGeminiAnswer } from './schema.ts';
 
 export class GeminiOutputError extends Error {
   constructor(message: string) {
@@ -55,6 +54,7 @@ function normalizeSources(rawSources: unknown, allowedSources: GeminiSource[]): 
   return sources;
 }
 
+// parseGeminiAnswer parses and validates the JSON answer, keeping only allowed sources.
 export function parseGeminiAnswer(
   rawText: string,
   allowedSources: GeminiSource[] = [],

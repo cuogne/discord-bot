@@ -5,6 +5,7 @@ interface ErrorLike {
   name?: string;
 }
 
+// isRetryableError reports whether another model may succeed after this error.
 export function isRetryableError(err: unknown): boolean {
   const e = err as ErrorLike | undefined;
   const status =
@@ -16,14 +17,15 @@ export function isRetryableError(err: unknown): boolean {
           ? e.statusCode
           : undefined;
 
-  // lỗi API 4xx (trừ 408/429) thì model khác cũng không cứu được; còn lại có thể là lỗi tạm thời
+  // Auth failures affect every model; other API failures may be model-specific.
   if (status !== undefined) {
-    return status === 408 || status === 429 || status >= 500;
+    return status !== 401 && status !== 403;
   }
 
   return true;
 }
 
+// isTimeoutError reports whether the error came from the Gemini request timeout.
 export function isTimeoutError(err: unknown): boolean {
   return (err as ErrorLike | undefined)?.name === 'TimeoutError';
 }

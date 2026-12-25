@@ -1,6 +1,7 @@
 import { getGeminiSummaryClient } from '../../../core/gemini/client.ts';
 import { isGeminiSummaryConfigured } from '../../../core/gemini/config.ts';
 import { generateWithModelFallback } from '../../../core/gemini/fallback.ts';
+import { generateGeminiText } from '../../../core/gemini/generate.ts';
 import { logger } from '../../../logging/logger.ts';
 import { buildSummarizeSystemInstruction } from '../utils/prompt.ts';
 
@@ -36,30 +37,26 @@ export async function summarizeNewsWithGemini(
   try {
     const ai = getGeminiSummaryClient();
 
-    const { result, model } = await generateWithModelFallback(async (modelId) => {
+    const { result, model } = await generateWithModelFallback((modelId, signal) => {
       attemptedModel = modelId;
-      return ai.models.generateContent({
-        model: modelId,
+      return generateGeminiText(ai, modelId, {
         contents: content.trim(),
         config: {
           systemInstruction: buildSummarizeSystemInstruction(),
           temperature: 0.5,
           responseMimeType: 'text/plain',
         },
+        abortSignal: signal,
       });
     });
 
-    const summary = (result.text ?? '').toString().trim();
-
-    const usage = result.usageMetadata;
-    const prompt_token = usage?.promptTokenCount;
-    const completion_token = usage?.candidatesTokenCount;
+    const summary = result.text.trim();
 
     return {
       summary,
       model,
-      prompt_token: prompt_token ?? 0,
-      completion_token: completion_token ?? 0,
+      prompt_token: result.tokensInput,
+      completion_token: result.tokensOutput,
     };
   } catch (err) {
     logger.error(

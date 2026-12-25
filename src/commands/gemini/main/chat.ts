@@ -9,7 +9,7 @@ import {
 import { handleUserCooldown } from '../../../utils/cooldown.ts';
 import { GeminiApiKeyError, isGeminiConfigured } from '../../../core/gemini/config.ts';
 import { getGeminiClient } from '../../../core/gemini/client.ts';
-import { generateAnswer, prepareWebContext, resolveGeminiModelId } from './client.ts';
+import { generateAnswer, prepareWebContext, resolveGeminiModels } from './answer.ts';
 import { GEMINI_COOLDOWN_MS } from '../utils/config.ts';
 import { downloadGeminiAttachment } from '../utils/attachment.ts';
 import { buildAttachmentPreview } from '../utils/embed.ts';
@@ -18,6 +18,7 @@ import { getGeminiErrorMessage } from '../utils/error.ts';
 import { buildDiscordReply } from '../output/discord.ts';
 import type { GeminiAttachment } from '../types/types.ts';
 
+// handleGemini validates the interaction, prepares search and attachment in parallel, then replies.
 export async function handleGemini(interaction: ChatInputCommandInteraction): Promise<void> {
   if (!isGeminiConfigured()) {
     setCommandUsageError(interaction, new GeminiApiKeyError());
@@ -44,13 +45,18 @@ export async function handleGemini(interaction: ChatInputCommandInteraction): Pr
   let modelUsed: string | undefined;
 
   try {
-    const modelId = resolveGeminiModelId(selectedModel);
+    // resolve the model list once before deferring and preparing search
+    const models = resolveGeminiModels(selectedModel);
     await interaction.deferReply();
 
     startedAt = Date.now(); // start to measure response time
+
+    // prepare download attachment in parallel
     const attachmentPromise: Promise<GeminiAttachment | undefined> = selectedAttachment
       ? downloadGeminiAttachment(selectedAttachment)
       : Promise.resolve(undefined);
+
+    // prepare web context
     const [search, attachment] = await Promise.all([
       prepareWebContext(prompt, forceWebSearch),
       attachmentPromise,
@@ -63,10 +69,11 @@ export async function handleGemini(interaction: ChatInputCommandInteraction): Pr
       });
     }
 
-    // make exactly one Gemini request; attachment and web search ran in parallel above
-    const result = await generateAnswer(ai, prompt, attachment, modelId, search);
+    // one request per model, falling back to the next model on retryable errors
+    const result = await generateAnswer(ai, prompt, attachment, models, search);
     modelUsed = result.model;
 
+    // after receiving the answer, build the Discord reply and send it in chunks
     const reply = buildDiscordReply(result);
     await sendReply(interaction, reply.parts);
 

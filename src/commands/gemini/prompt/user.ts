@@ -1,6 +1,7 @@
 import type { Part } from '@google/genai';
 import type { GeminiAttachment } from '../types/types.ts';
 
+// buildUserContents builds the user message parts from the prompt, attachment, and web context.
 export function buildUserContents(
   prompt: string,
   attachment?: GeminiAttachment,

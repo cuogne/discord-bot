@@ -1,4 +1,4 @@
-import { parseGeminiModels } from './parse';
+import { parseGeminiModels } from './parse.ts';
 
 export const GEMINI_DEFAULT_TIMEOUT_MS = 15_000;
 

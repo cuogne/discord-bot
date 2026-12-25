@@ -1,7 +1,6 @@
-import type { GeminiSource } from '../types/types.ts';
+import type { GeminiSource, NormalizedGeminiAnswer } from '../types/types.ts';
 import { splitTextSmartly } from '../utils/splitSmart.ts';
 import { MAX_SOURCES } from './schema.ts';
-import type { NormalizedGeminiAnswer } from './schema.ts';
 
 export const DISCORD_CHUNK_LIMIT = 1950;
 export const DISCORD_MAX_REPLY_PARTS = 5;
@@ -45,6 +44,7 @@ function capParts(parts: string[]): { parts: string[]; truncated: boolean } {
   return { parts: kept, truncated: true };
 }
 
+// buildDiscordReply splits the answer into Discord chunks and appends linked source numbers.
 export function buildDiscordReply(answer: NormalizedGeminiAnswer): DiscordReply {
   const content =
     answer.status === 'ok' && answer.sources.length > 0

@@ -1,4 +1,5 @@
 import type { GoogleGenAI } from '@google/genai';
+import { generateGeminiText } from '../../../core/gemini/generate.ts';
 import { generateWithModelFallback } from '../../../core/gemini/fallback.ts';
 
 export interface OmikujiGenerationResult {
@@ -12,20 +13,20 @@ export async function generateOmikujiMessage(
   ai: GoogleGenAI,
   prompt: string,
 ): Promise<OmikujiGenerationResult> {
-  const { result: response, model } = await generateWithModelFallback((modelId) =>
-    ai.models.generateContent({
-      model: modelId,
+  const { result, model } = await generateWithModelFallback((modelId, signal) =>
+    generateGeminiText(ai, modelId, {
       contents: prompt,
       config: {
         temperature: 0.7,
       },
+      abortSignal: signal,
     }),
   );
 
   return {
-    text: response.text ?? '',
+    text: result.text,
     model,
-    tokensInput: response.usageMetadata?.promptTokenCount ?? 0,
-    tokensOutput: response.usageMetadata?.candidatesTokenCount ?? 0,
+    tokensInput: result.tokensInput,
+    tokensOutput: result.tokensOutput,
   };
 }

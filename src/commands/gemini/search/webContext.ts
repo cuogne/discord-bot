@@ -1,4 +1,4 @@
-import type { GeminiSource } from '../types/types.ts';
+import type { WebContext } from '../types/types.ts';
 import { isTavilyConfigured, searchTavily } from './tavily.ts';
 
 const MAX_QUERY_LENGTH = 400;
@@ -210,11 +210,7 @@ const VIETNAMESE_FACTUAL_AND_PRODUCT_PHRASES = [
   'roadmap',
 ];
 
-export interface WebContext {
-  contextBlock: string;
-  sources: GeminiSource[];
-}
-
+// isWebSearchEnabled reports whether Tavily search is configured.
 export function isWebSearchEnabled(): boolean {
   return isTavilyConfigured();
 }
@@ -227,6 +223,7 @@ function normalizeText(text: string): string {
     .toLowerCase();
 }
 
+// shouldUseWebSearch decides from keywords whether an automatic web search is useful.
 export function shouldUseWebSearch(prompt: string): boolean {
   const normalized = normalizeText(prompt);
 
@@ -256,6 +253,7 @@ function escapeTagText(text: string): string {
   return text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// buildWebContext fetches Tavily results, escapes them, and returns the prompt block plus sources.
 export async function buildWebContext(
   prompt: string,
   currentDateTime: string,

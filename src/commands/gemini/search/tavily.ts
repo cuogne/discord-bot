@@ -23,10 +23,12 @@ interface TavilyApiResponse {
   }>;
 }
 
+// isTavilyConfigured reports whether a Tavily API key is present.
 export function isTavilyConfigured(): boolean {
   return Boolean(process.env.TAVILY_API_KEY);
 }
 
+// searchTavily searches Tavily and returns filtered, length-limited results.
 export async function searchTavily(query: string): Promise<TavilySearchResult[]> {
   const apiKey = process.env.TAVILY_API_KEY;
   if (!apiKey) {
